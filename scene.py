@@ -12,7 +12,9 @@ images, one per floor, are combined into a single multi-level Foundry scene:
 Dungeon Alchemist writes these in Foundry's pre-v10 format. The scene is written
 in the current one: each floor becomes a level, LEVEL_HEIGHT high and stacked
 from the lowest floor up (0-10, 11-20, 21-30... by default), whose background is
-the floor's image, and its walls and lights are placed on that level.
+the floor's image, and its walls and lights are placed on that level. Every
+document gets each field a Foundry v14 export has, defaults filling in for what
+Dungeon Alchemist leaves out.
 
 Some fields of each scene can be overridden, each only when its variable is set:
 
@@ -71,6 +73,59 @@ LEGACY_LIGHT_FIELDS = {
     "lightAnimation": "animation",
     "darkness": "darkness",
 }
+# Every field of each document as a Foundry v14 export writes it, with its
+# defaults, for the values converted from Dungeon Alchemist to be merged over.
+LEVEL_DEFAULTS = {
+    "background": {"src": None, "color": "#000000", "tint": "#ffffff", "alphaThreshold": 0.75},
+    "foreground": {"src": None, "tint": "#ffffff", "alphaThreshold": 0.75},
+    "fog": {"src": None},
+    "textures": {
+        "anchorX": 0.5, "anchorY": 0.5, "offsetX": 0, "offsetY": 0,
+        "fit": "fill", "scaleX": 1, "scaleY": 1, "rotation": 0,
+    },
+    "visibility": {"levels": []},
+    "flags": {},
+}
+WALL_DEFAULTS = {
+    "move": 20, "sight": 20, "light": 20, "sound": 20,
+    "door": 0, "ds": 0, "dir": 0,
+    "threshold": {"light": None, "sight": None, "sound": None, "attenuation": False},
+    "animation": None,
+    "flags": {},
+}
+LIGHT_DEFAULTS = {
+    "rotation": 0,
+    "walls": True,
+    "vision": False,
+    "config": {
+        "dim": 0, "bright": 0, "color": None, "alpha": 0.5, "angle": 360,
+        "coloration": 1, "luminosity": 0.5,
+        "animation": {"type": None, "speed": 5, "intensity": 5, "reverse": False},
+        "negative": False, "priority": 0, "attenuation": 0.5,
+        "saturation": 0, "contrast": 0, "shadows": 0,
+        "darkness": {"min": 0, "max": 1},
+    },
+    "hidden": False,
+    "locked": False,
+    "flags": {},
+}
+SCENE_DEFAULTS = {
+    "grid": {"type": 1, "style": "solidLines", "thickness": 1},
+    "tokenVision": True,
+    "fog": {"mode": 1, "colors": {"explored": None, "unexplored": None}},
+    "environment": {
+        "darknessLevel": 0,
+        "darknessLock": False,
+        "globalLight": {
+            "enabled": False, "alpha": 0.5, "bright": False, "color": None, "coloration": 1,
+            "luminosity": 0, "saturation": 0, "contrast": 0, "shadows": 0,
+            "darkness": {"min": 0, "max": 1},
+        },
+        "cycle": True,
+        "base": {"hue": 0, "intensity": 0, "luminosity": 0, "saturation": 0, "shadows": 0},
+        "dark": {"hue": 0, "intensity": 0, "luminosity": 0, "saturation": 0, "shadows": 0},
+    },
+}
 
 log = logging.getLogger(__name__)
 
@@ -100,6 +155,16 @@ def make_id(*parts) -> str:
     return "".join(ID_CHARS[b % len(ID_CHARS)] for b in digest[:16])
 
 
+def merged(defaults: dict, values: dict) -> dict:
+    """defaults with values laid over them, objects merged field by field."""
+    result = dict(defaults)
+    for key, value in values.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            value = merged(result[key], value)
+        result[key] = value
+    return result
+
+
 def modern_wall(wall: dict) -> dict:
     wall = dict(wall)
     sense = wall.pop("sense", None)  # split into sight and light in v10
@@ -118,8 +183,16 @@ def modern_light(light: dict) -> dict:
     for old, new in LEGACY_LIGHT_FIELDS.items():
         if old in light:
             config.setdefault(new, light.pop(old))
+    if isinstance(config.get("color"), str):
+        config["color"] = config["color"].lower()  # as Foundry writes it; Dungeon Alchemist uses upper case
     light["config"] = config
     return light
+
+
+def scene_name(name: str) -> str:
+    """name without the floor number or the path Dungeon Alchemist can put before it."""
+    name = name.translate(paths.STAND_INS).replace("\\", "/").rsplit("/", 1)[-1]
+    return FLOOR_PATTERN.sub("", name).rstrip(" _-")  # it can write "Map-_00"
 
 
 def build_scene(scene: Path, floors: list[tuple[Path, dict]], root: Path) -> dict:
@@ -128,37 +201,41 @@ def build_scene(scene: Path, floors: list[tuple[Path, dict]], root: Path) -> dic
     Paths are under root, which Foundry sees as FOUNDRY_ASSET_DIR once converted.
     """
     scene_path = paths.relative(scene, root)
-    scene_name = scene_path.as_posix()
+    id_base = scene_path.as_posix()
     levels, walls, lights = [], [], []
     for n, (src, data) in enumerate(floors):
-        level_id = make_id(scene_name, "level", n)
+        level_id = make_id(id_base, "level", n)
         bottom = n * LEVEL_HEIGHT + (1 if n else 0)
         if FOUNDRY_ASSET_DIR:
             background = f"{FOUNDRY_ASSET_DIR}/{quote(paths.relative(src, root).with_suffix('.ktx2').as_posix())}"
         else:
             background = data.get("img")
-        levels.append({
+        levels.append(merged(LEVEL_DEFAULTS, {
             "_id": level_id,
             "name": f"Level {n + 1}",
             "elevation": {"bottom": bottom, "top": (n + 1) * LEVEL_HEIGHT},
             "background": {"src": background, **BACKGROUND_OVERRIDES},
             "foreground": {"src": data.get("foreground")},
             "sort": n,
-        })
+        }))
         for i, wall in enumerate(data.get("walls") or []):
-            walls.append({**modern_wall(wall), "_id": make_id(scene_name, "wall", n, i), "levels": [level_id]})
+            walls.append(merged(WALL_DEFAULTS, {
+                **modern_wall(wall),
+                "_id": make_id(id_base, "wall", n, i),
+                "levels": [level_id],
+            }))
         for i, light in enumerate(data.get("lights") or []):
-            lights.append({
+            lights.append(merged(LIGHT_DEFAULTS, {
                 **modern_light(light),
-                "_id": make_id(scene_name, "light", n, i),
+                "_id": make_id(id_base, "light", n, i),
                 "elevation": bottom,
                 "levels": [level_id],
-            })
+            }))
 
     # Floors of one map share their dimensions and grid, so the lowest speaks for all.
     first = floors[0][1]
-    return {
-        "name": FLOOR_PATTERN.sub("", str(first.get("name") or scene_path.stem)),
+    return merged(SCENE_DEFAULTS, {
+        "name": scene_name(str(first.get("name") or scene_path.stem)),
         "width": first.get("width"),
         "height": first.get("height"),
         "padding": first.get("padding", 0),
@@ -181,7 +258,7 @@ def build_scene(scene: Path, floors: list[tuple[Path, dict]], root: Path) -> dic
         "initialLevel": levels[0]["_id"],
         "walls": walls,
         "lights": lights,
-    }
+    })
 
 
 def write_scene(scene: Path, sources: list[Path], root: Path, tmp: Path) -> bool:

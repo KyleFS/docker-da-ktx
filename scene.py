@@ -73,6 +73,11 @@ LEGACY_LIGHT_FIELDS = {
     "lightAnimation": "animation",
     "darkness": "darkness",
 }
+# The Foundry version whose format the scene is written in, as Foundry's own
+# exports record it. Without it, an import appears to be taken for a pre-v14
+# scene: rebuilt as a single level from its (absent) scene-wide background, its
+# walls and lights left on levels that no longer exist.
+STATS = {"coreVersion": "14.370"}
 # Every field of each document as a Foundry v14 export writes it, with its
 # defaults, for the values converted from Dungeon Alchemist to be merged over.
 LEVEL_DEFAULTS = {
@@ -85,6 +90,7 @@ LEVEL_DEFAULTS = {
     },
     "visibility": {"levels": []},
     "flags": {},
+    "_stats": STATS,
 }
 WALL_DEFAULTS = {
     "move": 20, "sight": 20, "light": 20, "sound": 20,
@@ -125,6 +131,7 @@ SCENE_DEFAULTS = {
         "base": {"hue": 0, "intensity": 0, "luminosity": 0, "saturation": 0, "shadows": 0},
         "dark": {"hue": 0, "intensity": 0, "luminosity": 0, "saturation": 0, "shadows": 0},
     },
+    "_stats": STATS,
 }
 
 log = logging.getLogger(__name__)

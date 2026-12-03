@@ -21,7 +21,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY watch_and_convert.py ktx.py paths.py scene.py ./
+COPY watch_and_convert.py ktx.py paths.py scale.py scene.py ./
 
 # Mount /mnt/input and /mnt/output separately. They're deliberately not declared as
 # VOLUMEs: a forgotten mount should fail at startup, not write to an anonymous volume.
@@ -34,6 +34,8 @@ ENV PYTHONUNBUFFERED=1 \
 #   GRID_COLOR         "grid.color", e.g. #000000
 #   GRID_ALPHA         "grid.alpha", e.g. 0.2
 #   LEVEL_HEIGHT       height of each floor's level, 10 by default
+# the largest width or height of an image, which maps over it are scaled down to fit along with their scenes:
+#   MAX_RESOLUTION     e.g. 8192, unlimited by default
 # and the number of images converted at once (each a toktx process holding a full image in memory):
 #   WORKERS            2 by default
 

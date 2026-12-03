@@ -1,1 +1,2 @@
 watchdog>=6,<7
+Pillow>=11,<13

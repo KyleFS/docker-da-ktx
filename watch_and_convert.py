@@ -10,7 +10,8 @@ source's mtime, and a source is converted unless its output carries a matching
 one. Files already present at startup go through the same check. Up to WORKERS
 sources are converted at once, though never the same one twice.
 
-    images     converted to .ktx2, see ktx.py
+    images     resized to fit MAX_RESOLUTION and converted to .ktx2, see ktx.py
+               and scale.py
     .json      each map's floors combined into a Foundry scene, see scene.py
 
 Hidden files and directories (named starting with ".") are ignored, such as the
@@ -37,6 +38,7 @@ from watchdog.observers.polling import PollingObserver
 
 import ktx
 import paths
+import scale
 import scene
 
 INPUT_DIR = Path(os.environ.get("INPUT_DIR", "/mnt/input"))
@@ -149,6 +151,7 @@ def main() -> None:
         "Watching %s for %s and base .json, writing to %s (polling=%s, workers=%s)",
         INPUT_DIR, sorted(ktx.EXTENSIONS), OUTPUT_DIR, USE_POLLING, WORKERS,
     )
+    log.info("Images at most %s px across or down", scale.MAX_RESOLUTION or "any number of")
     log.info(
         "Levels %s high, backgrounds under %s, background overrides: %s, grid overrides: %s",
         scene.LEVEL_HEIGHT, scene.FOUNDRY_ASSET_DIR or "the .json's img",

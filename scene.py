@@ -26,6 +26,9 @@ Some fields of each scene can be overridden, each only when its variable is set:
     grid color   GRID_COLOR, e.g. "#000000"
     grid alpha   GRID_ALPHA, e.g. 0.2
 
+When MAX_RESOLUTION is set, the scene's dimensions, grid size, shift and the
+walls' and lights' coordinates are scaled along with its images (see scale.py).
+
 Configuration is via environment variables.
 """
 
@@ -39,6 +42,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import paths
+import scale
 
 # Joined as a string rather than a path so a URL keeps its "//".
 FOUNDRY_ASSET_DIR = os.environ.get("FOUNDRY_ASSET_DIR", "").strip().rstrip("/")
@@ -209,6 +213,14 @@ def build_scene(scene: Path, floors: list[tuple[Path, dict]], root: Path) -> dic
     """
     scene_path = paths.relative(scene, root)
     id_base = scene_path.as_posix()
+    # Floors of one map share their dimensions and grid, so the lowest speaks for all.
+    first = floors[0][1]
+    f = scale.factor(first.get("width"), first.get("height"), first.get("grid"))
+    if f is None:
+        raise ValueError(
+            f"no scale of {first.get('width')}x{first.get('height')} at {first.get('grid')} px a square "
+            f"fits MAX_RESOLUTION {scale.MAX_RESOLUTION} in multiples of {scale.BLOCK} px"
+        )
     levels, walls, lights = [], [], []
     for n, (src, data) in enumerate(floors):
         level_id = make_id(id_base, "level", n)
@@ -226,31 +238,36 @@ def build_scene(scene: Path, floors: list[tuple[Path, dict]], root: Path) -> dic
             "sort": n,
         }))
         for i, wall in enumerate(data.get("walls") or []):
+            wall = modern_wall(wall)
+            if "c" in wall:
+                wall["c"] = [scale.pixels(v, f) for v in wall["c"]]
             walls.append(merged(WALL_DEFAULTS, {
-                **modern_wall(wall),
+                **wall,
                 "_id": make_id(id_base, "wall", n, i),
                 "levels": [level_id],
             }))
         for i, light in enumerate(data.get("lights") or []):
+            light = modern_light(light)
+            for field in ("x", "y"):
+                if field in light:
+                    light[field] = scale.pixels(light[field], f)
             lights.append(merged(LIGHT_DEFAULTS, {
-                **modern_light(light),
+                **light,
                 "_id": make_id(id_base, "light", n, i),
                 "elevation": bottom,
                 "levels": [level_id],
             }))
 
-    # Floors of one map share their dimensions and grid, so the lowest speaks for all.
-    first = floors[0][1]
     return merged(SCENE_DEFAULTS, {
         "name": scene_name(str(first.get("name") or scene_path.stem)),
-        "width": first.get("width"),
-        "height": first.get("height"),
+        "width": scale.pixels(first.get("width"), f),
+        "height": scale.pixels(first.get("height"), f),
         "padding": first.get("padding", 0),
-        "shiftX": first.get("shiftX", 0),
-        "shiftY": first.get("shiftY", 0),
+        "shiftX": scale.pixels(first.get("shiftX", 0), f),
+        "shiftY": scale.pixels(first.get("shiftY", 0), f),
         "grid": {
             "type": first.get("gridType", 1),
-            "size": first.get("grid"),
+            "size": scale.pixels(first.get("grid"), f),
             "distance": first.get("gridDistance", 5),
             "units": first.get("gridUnits", "ft"),
             "color": first.get("gridColor", "#000000"),
